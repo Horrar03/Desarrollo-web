@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Sphere Audio Visualizer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+            color: white;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+        }
+        
+        .subtitle {
+            font-size: 1.2rem;
+            opacity: 0.8;
+            margin-bottom: 20px;
+        }
+        
+        .content {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 30px;
+        }
+        
+        .visualization-section {
+            flex: 1;
+            min-width: 300px;
+        }
+        
+        .controls-section {
+            flex: 1;
+            min-width: 300px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+        }
+        
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            height: 400px;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+            background: rgba(0, 0, 0, 0.2);
+        }
+        
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        
+        .upload-area {
+            border: 2px dashed rgba(255, 255, 255, 0.3);
+            border-radius: 10px;
+            padding: 30px;
+            text-align: center;
+            margin-bottom: 20px;
+            transition: all 0.3s;
+            cursor: pointer;
+        }
+        
+        .upload-area:hover {
+            border-color: rgba(255, 255, 255, 0.5);
+            background: rgba(255, 255, 255, 0.05);
+        }
+        
+        .upload-icon {
+            font-size: 3rem;
+            margin-bottom: 10px;
+            color: #4db8ff;
+        }
+        
+        .file-input {
+            display: none;
+        }
+        
+        .audio-controls {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+        }
+        
+        button {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            background: #4db8ff;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+        
+        button:hover {
+            background: #3399ff;
+            transform: translateY(-2px);
+        }
+        
+        button:active {
+            transform: translateY(0);
+        }
+        
+        button:disabled {
+            background: #666;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .slider-container {
+            margin: 20px 0;
+        }
+        
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+        
+        .slider {
+            width: 100%;
+            height: 8px;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.2);
+            outline: none;
+            -webkit-appearance: none;
+        }
+        
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #4db8ff;
+            cursor: pointer;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+        }
+        
+        .visualization-options {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        .option-btn {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 10px;
+        }
+        
+        .option-btn.active {
+            background: #4db8ff;
+        }
+        
+        .instructions {
+            margin-top: 30px;
+            padding: 15px;
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 10px;
+            font-size: 0.9rem;
+            line-height: 1.5;
+        }
+        
+        .instructions h3 {
+            margin-bottom: 10px;
+            color: #4db8ff;
+        }
+        
+        .instructions ul {
+            padding-left: 20px;
+        }
+        
+        .instructions li {
+            margin-bottom: 8px;
+        }
+        
+        @media (max-width: 768px) {
+            .content {
+                flex-direction: column;
+            }
+            
+            .visualization-section, .controls-section {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>3D Sphere Audio Visualizer</h1>
+            <p class="subtitle">Upload an audio file and watch it come to life on a 3D sphere</p>
+        </header>
+        
+        <div class="content">
+            <div class="visualization-section">
+                <div class="canvas-container">
+                    <canvas id="visualizer"></canvas>
+                </div>
+            </div>
+            
+            <div class="controls-section">
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-icon">🎵</div>
+                    <h3>Upload Audio File</h3>
+                    <p>Click here or drag and drop an audio file</p>
+                    <input type="file" id="audioFile" class="file-input" accept="audio/*">
+                </div>
+                
+                <div class="audio-controls">
+                    <button id="playBtn" disabled>Play</button>
+                    <button id="pauseBtn" disabled>Pause</button>
+                    <button id="stopBtn" disabled>Stop</button>
+                </div>
+                
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <span>Volume</span>
+                        <span id="volumeValue">50%</span>
+                    </div>
+                    <input type="range" min="0" max="100" value="50" class="slider" id="volumeSlider">
+                </div>
+                
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <span>Rotation Speed</span>
+                        <span id="rotationValue">Medium</span>
+                    </div>
+                    <input type="range" min="0" max="100" value="50" class="slider" id="rotationSlider">
+                </div>
+                
+                <div class="visualization-options">
+                    <button class="option-btn active" data-mode="bars">Frequency Bars</button>
+                    <button class="option-btn" data-mode="waveform">Waveform</button>
+                    <button class="option-btn" data-mode="particles">Particles</button>
+                    <button class="option-btn" data-mode="pulse">Pulse</button>
+                </div>
+                
+                <div class="instructions">
+                    <h3>How to use:</h3>
+                    <ul>
+                        <li>Upload an audio file (MP3, WAV, etc.)</li>
+                        <li>Use the play, pause, and stop buttons to control playback</li>
+                        <li>Adjust volume and rotation speed with the sliders</li>
+                        <li>Try different visualization modes for unique effects</li>
+                        <li>The sphere reacts to different frequencies in your audio</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const canvas = document.getElementById('visualizer');
+        const ctx = canvas.getContext('2d');
+        const audioFileInput = document.getElementById('audioFile');
+        const uploadArea = document.getElementById('uploadArea');
+        const playBtn = document.getElementById('playBtn');
+        const pauseBtn = document.getElementById('pauseBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const volumeValue = document.getElementById('volumeValue');
+        const rotationSlider = document.getElementById('rotationSlider');
+        const rotationValue = document.getElementById('rotationValue');
+        const optionBtns = document.querySelectorAll('.option-btn');
+
+        // Audio context and variables
+        let audioContext;
+        let audioElement;
+        let source;
+        let analyser;
+        let dataArray;
+        let bufferLength;
+        let isPlaying = false;
+        let rotationSpeed = 0.002;
+        let visualizationMode = 'bars';
+
+        // Set canvas size
+        function setCanvasSize() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        }
+
+        // Initialize audio context
+        function initAudio() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+                bufferLength = analyser.frequencyBinCount;
+                dataArray = new Uint8Array(bufferLength);
+            }
+        }
+
+        // Handle file upload
+        uploadArea.addEventListener('click', () => {
+            audioFileInput.click();
+        });
+
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = 'rgba(255, 255, 255, 0.7)';
+            uploadArea.style.background = 'rgba(255, 255, 255, 0.1)';
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.style.borderColor = 'rgba(255, 255, 255, 0.3)';
+            uploadArea.style.background = 'transparent';
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = 'rgba(255, 255, 255, 0.3)';
+            uploadArea.style.background = 'transparent';
+            
+            if (e.dataTransfer.files.length) {
+                audioFileInput.files = e.dataTransfer.files;
+                handleFileSelect(e);
+            }
+        });
+
+        audioFileInput.addEventListener('change', handleFileSelect);
+
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            const fileURL = URL.createObjectURL(file);
+            loadAudioFile(fileURL);
+            
+            uploadArea.innerHTML = `
+                <div class="upload-icon">✅</div>
+                <h3>File Loaded</h3>
+                <p>${file.name}</p>
+            `;
+        }
+
+        // Load audio file
+        function loadAudioFile(url) {
+            if (audioElement) {
+                audioElement.pause();
+                audioElement = null;
+            }
+            
+            audioElement = new Audio(url);
+            initAudio();
+            
+            if (source) {
+                source.disconnect();
+            }
+            
+            source = audioContext.createMediaElementSource(audioElement);
+            source.connect(analyser);
+            analyser.connect(audioContext.destination);
+            
+            // Enable buttons
+            playBtn.disabled = false;
+            pauseBtn.disabled = false;
+            stopBtn.disabled = false;
+            
+            // Set up event listeners
+            audioElement.addEventListener('ended', () => {
+                isPlaying = false;
+                playBtn.textContent = 'Play';
+            });
+        }
+
+        // Play audio
+        playBtn.addEventListener('click', () => {
+            if (!audioElement) return;
+            
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+            
+            audioElement.play();
+            isPlaying = true;
+            playBtn.textContent = 'Playing';
+        });
+
+        // Pause audio
+        pauseBtn.addEventListener('click', () => {
+            if (!audioElement) return;
+            
+            audioElement.pause();
+            isPlaying = false;
+            playBtn.textContent = 'Play';
+        });
+
+        // Stop audio
+        stopBtn.addEventListener('click', () => {
+            if (!audioElement) return;
+            
+            audioElement.pause();
+            audioElement.currentTime = 0;
+            isPlaying = false;
+            playBtn.textContent = 'Play';
+        });
+
+        // Volume control
+        volumeSlider.addEventListener('input', () => {
+            const volume = volumeSlider.value / 100;
+            if (audioElement) {
+                audioElement.volume = volume;
+            }
+            volumeValue.textContent = `${volumeSlider.value}%`;
+        });
+
+        // Rotation speed control
+        rotationSlider.addEventListener('input', () => {
+            const value = rotationSlider.value;
+            rotationSpeed = value / 50000;
+            
+            if (value < 25) {
+                rotationValue.textContent = 'Slow';
+            } else if (value < 75) {
+                rotationValue.textContent = 'Medium';
+            } else {
+                rotationValue.textContent = 'Fast';
+            }
+        });
+
+        // Visualization mode buttons
+        optionBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                optionBtns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                visualizationMode = btn.getAttribute('data-mode');
+            });
+        });
+
+        // 3D Sphere Visualization
+        let time = 0;
+        
+        function draw() {
+            requestAnimationFrame(draw);
+            
+            // Clear canvas
+            ctx.fillStyle = 'rgba(15, 32, 39, 0.2)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Get audio data if playing
+            if (isPlaying && analyser) {
+                analyser.getByteFrequencyData(dataArray);
+            }
+            
+            // Draw 3D sphere
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = Math.min(canvas.width, canvas.height) * 0.3;
+            
+            time += rotationSpeed;
+            
+            // Draw sphere with audio visualization
+            ctx.save();
+            ctx.translate(centerX, centerY);
+            
+            // Draw the base sphere
+            const gradient = ctx.createRadialGradient(0, 0, radius * 0.5, 0, 0, radius * 1.2);
+            gradient.addColorStop(0, 'rgba(77, 184, 255, 0.8)');
+            gradient.addColorStop(1, 'rgba(32, 58, 67, 0.6)');
+            
+            ctx.beginPath();
+            ctx.arc(0, 0, radius, 0, Math.PI * 2);
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            
+            // Draw audio visualization based on mode
+            if (isPlaying && analyser) {
+                drawVisualization(radius);
+            }
+            
+            ctx.restore();
+        }
+        
+        function drawVisualization(radius) {
+            const bars = 64;
+            const barWidth = (Math.PI * 2) / bars;
+            
+            for (let i = 0; i < bars; i++) {
+                const angle = i * barWidth + time;
+                const dataIndex = Math.floor(i * bufferLength / bars);
+                const barHeight = (dataArray[dataIndex] / 255) * radius * 0.8;
+                
+                const x = Math.cos(angle) * (radius + barHeight);
+                const y = Math.sin(angle) * (radius + barHeight);
+                
+                // Draw bars extending from sphere
+                ctx.save();
+                ctx.rotate(angle);
+                
+                if (visualizationMode === 'bars') {
+                    ctx.fillStyle = `hsl(${dataIndex * 2}, 100%, 60%)`;
+                    ctx.fillRect(radius, -5, barHeight, 10);
+                } else if (visualizationMode === 'waveform') {
+                    ctx.strokeStyle = `hsl(${i * 5}, 100%, 60%)`;
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(radius, 0);
+                    ctx.lineTo(radius + barHeight, 0);
+                    ctx.stroke();
+                } else if (visualizationMode === 'particles') {
+                    ctx.fillStyle = `hsl(${i * 5}, 100%, 60%)`;
+                    ctx.beginPath();
+                    ctx.arc(radius + barHeight, 0, 3 + (dataArray[dataIndex] / 255) * 5, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (visualizationMode === 'pulse') {
+                    const pulseSize = 5 + (dataArray[dataIndex] / 255) * 15;
+                    ctx.fillStyle = `hsla(${i * 5}, 100%, 60%, 0.7)`;
+                    ctx.beginPath();
+                    ctx.arc(radius, 0, pulseSize, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                ctx.restore();
+            }
+        }
+
+        // Initialize
+        setCanvasSize();
+        window.addEventListener('resize', setCanvasSize);
+        draw();
+    </script>
+</body>
+</html>

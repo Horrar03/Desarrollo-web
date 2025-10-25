@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Audio Sphere Visualizer</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            color: #fff;
+            font-family: Arial, sans-serif;
+        }
+        #container {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        #overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        input[type="file"] {
+            padding: 10px;
+            background-color: #222;
+            border: 1px solid #555;
+            color: #fff;
+            cursor: pointer;
+        }
+        input[type="file"]::file-selector-button {
+            background-color: #333;
+            color: #fff;
+            border: none;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button {
+            padding: 10px 15px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        #message {
+            margin-top: 10px;
+            color: #ccc;
+        }
+    </style>
+</head>
+<body>
+    <div id="container"></div>
+    <div id="overlay">
+        <input type="file" id="audioFile" accept="audio/*">
+        <button id="playButton" disabled>Play Audio</button>
+        <audio id="audioSource" controls style="display:none;"></audio>
+        <div id="message">Upload an audio file to start.</div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'https://unpkg.com/three@0.128.0/build/three.module.js';
+        import { OrbitControls } from 'https://unpkg.com/three@0.128.0/examples/jsm/controls/OrbitControls.js';
+
+        let scene, camera, renderer, sphere, analyser, dataArray, audioCtx, source;
+        const container = document.getElementById('container');
+        const audioFile = document.getElementById('audioFile');
+        const playButton = document.getElementById('playButton');
+        const audioSourceElement = document.getElementById('audioSource');
+        const messageElement = document.getElementById('message');
+        const maxSphereRadius = 2;
+
+        // Initialize Three.js scene
+        function initThreeJS() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            container.appendChild(renderer.domElement);
+
+            camera.position.z = 5;
+
+            const geometry = new THREE.SphereGeometry(maxSphereRadius, 64, 64); // Increased segments for smoother sphere
+            const material = new THREE.MeshBasicMaterial({
+                color: 0x00ffff,
+                wireframe: true
+            });
+            sphere = new THREE.Mesh(geometry, material);
+            scene.add(sphere);
+
+            const ambientLight = new THREE.AmbientLight(0x404040); // Soft white light
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
+            directionalLight.position.set(1, 1, 1).normalize();
+            scene.add(directionalLight);
+
+            const controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.screenSpacePanning = false;
+            controls.minDistance = 3;
+            controls.maxDistance = 10;
+
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Initialize Web Audio API
+        function initAudio(audioElement) {
+            if (audioCtx) {
+                audioCtx.close(); // Close existing context if any
+            }
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            source = audioCtx.createMediaElementSource(audioElement);
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 256; // Smaller FFT for more responsive visualization
+            dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+            source.connect(analyser);
+            analyser.connect(audioCtx.destination);
+
+            messageElement.textContent = `Audio loaded. FFT Size: ${analyser.fftSize}, Frequency Bin Count: ${analyser.frequencyBinCount}`;
+            playButton.disabled = false;
+            playButton.textContent = 'Play Audio';
+        }
+
+        // Animation loop
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (analyser && audioSourceElement.paused === false) {
+                analyser.getByteFrequencyData(dataArray);
+
+                let lowerHalfAvg = 0;
+                const lowerHalfLength = dataArray.length / 2;
+                for (let i = 0; i < lowerHalfLength; i++) {
+                    lowerHalfAvg += dataArray[i];
+                }
+                lowerHalfAvg /= lowerHalfLength;
+
+                const normalizedLowFreq = lowerHalfAvg / 255;
+
+                // Scale the sphere based on lower frequencies
+                const scaleFactor = 1 + normalizedLowFreq * 0.7; // Scale from 1 to 1.7 times the original size
+                sphere.scale.set(scaleFactor, scaleFactor, scaleFactor);
+
+                // Optionally, change color based on overall amplitude
+                let overallAmplitude = 0;
+                for (let i = 0; i < dataArray.length; i++) {
+                    overallAmplitude += dataArray[i];
+                }
+                overallAmplitude /= dataArray.length;
+                const normalizedAmplitude = overallAmplitude / 255;
+
+                const baseColor = new THREE.Color(0x00ffff);
+                const peakColor = new THREE.Color(0xff00ff);
+                (sphere.material).color.lerpColors(baseColor, peakColor, normalizedAmplitude);
+
+                // Deform sphere vertices directly for a 'pulsing' effect
+                const positionAttribute = sphere.geometry.attributes.position;
+                // Store initial positions if not already done
+                if (!sphere.geometry.attributes.initialPosition) {
+                    const initialPositions = new Float32Array(positionAttribute.array.length);
+                    initialPositions.set(positionAttribute.array);
+                    sphere.geometry.setAttribute('initialPosition', new THREE.BufferAttribute(initialPositions, 3));
+                }
+                const initialPositionAttribute = sphere.geometry.attributes.initialPosition;
+
+                for (let i = 0; i < positionAttribute.count; i++) {
+                    const initialX = initialPositionAttribute.getX(i);
+                    const initialY = initialPositionAttribute.getY(i);
+                    const initialZ = initialPositionAttribute.getZ(i);
+
+                    const vertex = new THREE.Vector3(initialX, initialY, initialZ);
+                    vertex.normalize(); // Get the direction from the center
+
+                    const displacement = normalizedAmplitude * 0.5; // Controls max displacement
+
+                    // Displace vertices along their normal based on amplitude
+                    const newX = initialX * (1 + displacement * Math.sin(vertex.x * 20 + Date.now() * 0.005));
+                    const newY = initialY * (1 + displacement * Math.cos(vertex.y * 20 + Date.now() * 0.005));
+                    const newZ = initialZ * (1 + displacement * Math.sin(vertex.z * 20 + Date.now() * 0.005));
+
+                    positionAttribute.setXYZ(i, newX, newY, newZ);
+                }
+                positionAttribute.needsUpdate = true;
+                sphere.geometry.computeVertexNormals(); // Recalculate normals for potential lighting effects
+
+                // Make the colors pulse more noticeably by adjusting the base color slightly with amplitude
+                const animatedColor = new THREE.Color();
+                animatedColor.setRGB(
+                    baseColor.r + normalizedAmplitude * 0.2,
+                    baseColor.g + normalizedAmplitude * 0.2,
+                    baseColor.b + normalizedAmplitude * 0.2
+                );
+                if (sphere.material instanceof THREE.MeshBasicMaterial) {
+                    sphere.material.color.lerp(peakColor, normalizedAmplitude * 0.5);
+                }
+            } else if (audioSourceElement.paused && sphere.scale.x !== 1) {
+                // If paused, slowly reset the sphere's scale
+                sphere.scale.lerp(new THREE.Vector3(1, 1, 1), 0.05);
+
+                // Also reset vertex positions back to initial smoothly
+                const positionAttribute = sphere.geometry.attributes.position;
+                const initialPositionAttribute = sphere.geometry.attributes.initialPosition;
+
+                if (initialPositionAttribute) {
+                    for (let i = 0; i < positionAttribute.count; i++) {
+                        const currentX = positionAttribute.getX(i);
+                        const currentY = positionAttribute.getY(i);
+                        const currentZ = positionAttribute.getZ(i);
+
+                        const initialX = initialPositionAttribute.getX(i);
+                        const initialY = initialPositionAttribute.getY(i);
+                        const initialZ = initialPositionAttribute.getZ(i);
+
+                        positionAttribute.setXYZ(
+                            i,
+                            currentX + (initialX - currentX) * 0.05,
+                            currentY + (initialY - currentY) * 0.05,
+                            currentZ + (initialZ - currentZ) * 0.05
+                        );
+                    }
+                    positionAttribute.needsUpdate = true;
+                    sphere.geometry.computeVertexNormals();
+                }
+            }
+            
+            sphere.rotation.x += 0.0005;
+            sphere.rotation.y += 0.0007;
+            
+            renderer.render(scene, camera);
+        }
+
+        // Event Listeners
+        audioFile.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                const objectURL = URL.createObjectURL(file);
+                audioSourceElement.src = objectURL;
+                audioSourceElement.load(); // Load the audio file
+                initAudio(audioSourceElement);
+                messageElement.textContent = `Audio file '${file.name}' loaded. Click Play.`;
+            }
+        });
+
+        playButton.addEventListener('click', () => {
+            // Check if audio context is suspended (common due to browser autoplay policies)
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            if (audioSourceElement.paused) {
+                audioSourceElement.play();
+                playButton.textContent = 'Pause Audio';
+            } else {
+                audioSourceElement.pause();
+                playButton.textContent = 'Play Audio';
+            }
+        });
+
+        audioSourceElement.addEventListener('play', () => {
+            playButton.textContent = 'Pause Audio';
+        });
+
+        audioSourceElement.addEventListener('pause', () => {
+            playButton.textContent = 'Play Audio';
+        });
+
+        audioSourceElement.addEventListener('ended', () => {
+            playButton.textContent = 'Play Audio';
+            // Smoothly reset sphere scale and vertex positions when audio ends
+            new TWEEN.Tween(sphere.scale)
+                .to({ x: 1, y: 1, z: 1 }, 500)
+                .easing(TWEEN.Easing.Quadratic.Out)
+                .start();
+
+            const positionAttribute = sphere.geometry.attributes.position;
+            const initialPositionAttribute = sphere.geometry.attributes.initialPosition;
+            if (initialPositionAttribute) {
+                for (let i = 0; i < positionAttribute.count; i++) {
+                    new TWEEN.Tween({
+                        x: positionAttribute.getX(i),
+                        y: positionAttribute.getY(i),
+                        z: positionAttribute.getZ(i)
+                    })
+                    .to({
+                        x: initialPositionAttribute.getX(i),
+                        y: initialPositionAttribute.getY(i),
+                        z: initialPositionAttribute.getZ(i)
+                    }, 500)
+                    .easing(TWEEN.Easing.Quadratic.Out)
+                    .onUpdate((obj) => {
+                        positionAttribute.setXYZ(i, obj.x, obj.y, obj.z);
+                        positionAttribute.needsUpdate = true;
+                    })
+                    .start();
+                }
+            }
+        });
+
+        // Start everything
+        initThreeJS();
+        // Include TWEEN.js for smooth animations, particularly for resets
+        import { TWEEN } from 'https://unpkg.com/three@0.128.0/examples/jsm/libs/tween.module.min.js';
+        function animateTWEEN() {
+            requestAnimationFrame(animateTWEEN);
+            TWEEN.update();
+        }
+        animateTWEEN(); // Start TWEEN animation loop
+        animate(); // Start Three.js animation loop
+    </script>
+</body>
+</html>

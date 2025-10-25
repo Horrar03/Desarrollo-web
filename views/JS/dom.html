@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DOM</title>
+</head>
+<body>
+    <input id="1" type="text">
+    <p>Párrafo</p>
+    <h3 name="h">Walter</h3>
+    <h1 class="clase">Hola</h1>
+    <h1 class="clase">Mundo</h1>
+
+    <br>
+    <button onclick="document.getElementById('demo').innerHTML = Date()">Fecha y Hora</button>
+    <p id="demo"></p>
+
+    
+    <input type="text" id="original" onchange="duplicar()">
+    <input type="text" id="copia">
+
+    <input type="text" id="original" onkeydown="duplicar()">
+    <input type="text" id="copia">
+
+    <div 
+        onmouseover="mOver(this)" 
+        onmouseout="mOut(this)"
+        style="background-color: #D94A38;width: 120px; height: 20px">
+        Doom
+    </div>
+
+
+    <script type="text/javascript">
+
+        document.getElementById('1').value = 1;
+        var porTag = document.getElementsByTagName('p');
+        var porName = document.getElementsByName('h');
+        var porClase = document.getElementsByClassName('clase');
+
+        console.log(porTag);
+        console.log(porName[0].innerHTML);
+        console.log(porClase[0].innerHTML);
+        console.log(porClase[1].innerHTML);
+
+        function duplicar() {
+            var valor = document.getElementById("original").value
+            document.getElementById("copia").value = valor
+        }
+
+        function mOver(obj) {
+            obj.innerHTML = "Slayer"
+        }
+
+        function mOut(obj) {
+            obj.innerHTML = "Doom"
+        }   
+
+    </script>
+</body>
+</html>

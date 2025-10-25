@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Propiedad transition-timing-function</title>
+<style>
+div {
+    width: 100px;
+    height: 50px;
+    background: red;
+    color: white;
+    font-weight: bold;
+    transition: width 2s;
+    text-align: center;
+    line-height: 50px;
+    margin-bottom: 5px;
+}
+
+/* Diferentes funciones de tiempo */
+#div1 { transition-timing-function: linear; }
+#div2 { transition-timing-function: ease; }
+#div3 { transition-timing-function: ease-in; }
+#div4 { transition-timing-function: ease-out; }
+#div5 { transition-timing-function: ease-in-out; }
+
+/* Efecto al pasar el cursor */
+div:hover {
+    width: 300px;
+}
+</style>
+</head>
+<body>
+
+<h1>Propiedad transition-timing-function</h1>
+
+<div id="div1">linear</div>
+<div id="div2">ease</div>
+<div id="div3">ease-in</div>
+<div id="div4">ease-out</div>
+<div id="div5">ease-in-out</div>
+
+<p>Desplácese sobre los elementos div anteriores para ver los diferentes efectos de transición.</p>
+
+</body>
+</html>

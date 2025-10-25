@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>3D Sphere Audio Visualizer (single file)</title>
+  <style>
+    :root{--bg:#0b1020;--panel:#0f1724;--accent:#7dd3fc}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial}
+    body{background:linear-gradient(180deg,#071021 0%, #081228 60%);color:#cbd5e1;overflow:hidden}
+    #ui{position:fixed;right:16px;top:16px;background:rgba(10,14,25,0.6);backdrop-filter:blur(6px);padding:12px;border-radius:10px;box-shadow:0 6px 20px rgba(2,6,23,0.6);min-width:220px}
+    #ui h2{margin:0 0 8px 0;font-size:14px;color:var(--accent)}
+    .row{display:flex;align-items:center;gap:8px;margin:8px 0}
+    label{font-size:13px;color:#9fb0c8}
+    input[type=range]{width:100%}
+    button,input[type=file],select{width:100%;padding:8px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    #drop{border:2px dashed rgba(255,255,255,0.04);padding:8px;text-align:center;border-radius:6px;color:#7f9fb6;font-size:12px}
+    #credits{position:fixed;left:12px;bottom:12px;color:#8aa6bf;font-size:12px}
+    canvas{display:block}
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <h2>Sphere Audio Visualizer</h2>
+    <div class="row">
+      <input id="file" type="file" accept="audio/*" />
+    </div>
+    <div id="drop">Or drag &amp; drop an audio file here</div>
+
+    <div class="row"><button id="play" disabled>Play</button></div>
+    <div class="row"><label>Sensitivity</label></div>
+    <div class="row"><input id="sensitivity" type="range" min="0" max="4" step="0.01" value="1" /></div>
+    <div class="row"><label>Smoothing</label></div>
+    <div class="row"><input id="smoothing" type="range" min="0" max="0.99" step="0.01" value="0.8" /></div>
+    <div class="row">
+      <select id="style">
+        <option value="solid">Solid</option>
+        <option value="wireframe">Wireframe</option>
+        <option value="points">Points</option>
+      </select>
+    </div>
+    <div class="row"><label>Color scheme</label></div>
+    <div class="row">
+      <select id="palette">
+        <option value="cool">Cool</option>
+        <option value="warm">Warm</option>
+        <option value="neon">Neon</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="credits">Drag & drop or load an audio file → click Play · Use mouse to orbit</div>
+
+  <!-- Three.js and controls (non-module) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.154.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.154.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+  // Single-file 3D sphere audio visualizer
+  (function(){
+    const fileInput = document.getElementById('file');
+    const drop = document.getElementById('drop');
+    const playBtn = document.getElementById('play');
+    const sensitivityEl = document.getElementById('sensitivity');
+    const smoothingEl = document.getElementById('smoothing');
+    const styleEl = document.getElementById('style');
+    const paletteEl = document.getElementById('palette');
+
+    let scene, camera, renderer, controls, sphere, material, points;
+    let audio, audioContext, source, analyser, dataArray, freqLen;
+    let originalPositions = null;
+    let animationId;
+
+    // Setup three.js
+    function initThree(){
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(50, window.innerWidth/window.innerHeight, 0.1, 1000);
+      camera.position.set(0,0,6);
+
+      renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(window.devicePixelRatio || 1);
+      document.body.appendChild(renderer.domElement);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x080820, 0.7);
+      scene.add(hemi);
+      const dir = new THREE.DirectionalLight(0xffffff, 0.6);
+      dir.position.set(5,5,5);
+      scene.add(dir);
+
+      // Sphere geometry
+      const radius = 1.6;
+      const widthSegments = 140; // tweak for visual density/perf
+      const heightSegments = 80;
+      const geometry = new THREE.SphereGeometry(radius, widthSegments, heightSegments);
+
+      // store original positions
+      originalPositions = new Float32Array(geometry.attributes.position.array.length);
+      originalPositions.set(geometry.attributes.position.array);
+
+      // vertex colors
+      const colors = new Float32Array(geometry.attributes.position.count * 3);
+      for(let i=0;i<colors.length;i++) colors[i] = 0.2; // baseline
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors,3));
+
+      material = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        metalness: 0.3,
+        roughness: 0.6,
+        flatShading: false,
+        wireframe: false,
+        shininess: 40,
+      });
+
+      sphere = new THREE.Mesh(geometry, material);
+      scene.add(sphere);
+
+      // Points representation (for 'points' mode)
+      const pointsMat = new THREE.PointsMaterial({size:0.02, vertexColors:true});
+      points = new THREE.Points(geometry, pointsMat);
+      points.visible = false;
+      scene.add(points);
+
+      window.addEventListener('resize', onWindowResize);
+    }
+
+    function onWindowResize(){
+      camera.aspect = window.innerWidth/window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function setupAudioFromBlob(blob){
+      if(animationId) cancelAnimationFrame(animationId);
+      if(audio) {
+        try{ audio.pause(); }catch(e){}
+        audio.src = '';
+      }
+
+      audio = new Audio();
+      audio.controls = false;
+      audio.src = URL.createObjectURL(blob);
+      audio.crossOrigin = 'anonymous';
+      audio.loop = true;
+
+      if(!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+      if(source) try{ source.disconnect(); }catch(e){}
+      source = audioContext.createMediaElementSource(audio);
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = 2048; // good resolution
+      analyser.smoothingTimeConstant = parseFloat(smoothingEl.value);
+      source.connect(analyser);
+      analyser.connect(audioContext.destination);
+
+      freqLen = analyser.frequencyBinCount;
+      dataArray = new Uint8Array(freqLen);
+
+      playBtn.disabled = false;
+      playBtn.textContent = 'Play';
+
+      // Start paused; will be started when user clicks Play
+      updateVisualization();
+    }
+
+    function updateVisualization(){
+      const geometry = sphere.geometry;
+      const pos = geometry.attributes.position.array;
+      const col = geometry.attributes.color.array;
+      const count = geometry.attributes.position.count;
+      if(!analyser) return renderer.render(scene,camera);
+
+      analyser.getByteFrequencyData(dataArray);
+      const sensitivity = parseFloat(sensitivityEl.value);
+
+      // Map frequency bins to vertices. We'll sample frequency by spherical coordinates for a natural effect
+      for(let i=0;i<count;i++){
+        const i3 = i*3;
+        // original vertex position
+        const ox = originalPositions[i3];
+        const oy = originalPositions[i3+1];
+        const oz = originalPositions[i3+2];
+
+        // compute vertex's lat to pick frequency band: use y (height)
+        const lat = (oy + 1.6) / 3.2; // 0..1
+        // choose an index in freq array
+        let idx = Math.floor(lat * (freqLen-1));
+        // add a small offset based on angle to add variety
+        idx = Math.min(freqLen-1, Math.max(0, idx + Math.floor((ox+oz)*2)));
+
+        const amp = dataArray[idx] / 255; // 0..1
+        const displacement = 0.12 * amp * sensitivity; // max displacement
+
+        // move vertex along its normal (approx by original vector direction)
+        const dirLen = Math.sqrt(ox*ox + oy*oy + oz*oz) || 1;
+        pos[i3]   = ox + (ox/dirLen) * displacement;
+        pos[i3+1] = oy + (oy/dirLen) * displacement;
+        pos[i3+2] = oz + (oz/dirLen) * displacement;
+
+        // color mapping by amplitude and palette
+        const pal = paletteEl.value;
+        let r=0.2,g=0.2,b=0.5;
+        if(pal==='cool'){ r = 0.1 + amp*0.6; g = 0.2 + amp*0.5; b = 0.6 + amp*0.4; }
+        else if(pal==='warm'){ r = 0.6 + amp*0.4; g = 0.2 + amp*0.4; b = 0.1 + amp*0.2; }
+        else if(pal==='neon'){ r = 0.05 + amp*1.2; g = 0.02 + amp*0.8; b = 0.9 - amp*0.2; }
+
+        col[i3] = r; col[i3+1] = g; col[i3+2] = b;
+      }
+
+      geometry.attributes.position.needsUpdate = true;
+      geometry.attributes.color.needsUpdate = true;
+      geometry.computeVertexNormals();
+
+      // rotate sphere slowly
+      sphere.rotation.y += 0.002;
+      points.rotation.y = sphere.rotation.y;
+
+      controls.update();
+      renderer.render(scene,camera);
+      animationId = requestAnimationFrame(updateVisualization);
+    }
+
+    // UI interactions
+    fileInput.addEventListener('change', (e)=>{
+      const f = e.target.files[0];
+      if(f) setupAudioFromBlob(f);
+    });
+
+    // drag & drop
+    ['dragenter','dragover'].forEach(ev=>{
+      drop.addEventListener(ev,(e)=>{e.preventDefault(); drop.style.background='rgba(255,255,255,0.02)';});
+    });
+    ['dragleave','drop'].forEach(ev=>{
+      drop.addEventListener(ev,(e)=>{e.preventDefault(); drop.style.background='transparent';});
+    });
+    drop.addEventListener('drop',(e)=>{
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if(f) { fileInput.files = e.dataTransfer.files; setupAudioFromBlob(f); }
+    });
+
+    playBtn.addEventListener('click', async ()=>{
+      if(!audio) return;
+      if(audio.paused){
+        // resume AudioContext if needed
+        if(audioContext.state === 'suspended') await audioContext.resume();
+        await audio.play();
+        playBtn.textContent = 'Pause';
+      } else {
+        audio.pause();
+        playBtn.textContent = 'Play';
+      }
+    });
+
+    sensitivityEl.addEventListener('input', ()=>{});
+    smoothingEl.addEventListener('input', ()=>{
+      if(analyser) analyser.smoothingTimeConstant = parseFloat(smoothingEl.value);
+    });
+
+    styleEl.addEventListener('change', ()=>{
+      const v = styleEl.value;
+      if(v==='solid'){ sphere.visible = true; sphere.material.wireframe = false; points.visible = false; }
+      else if(v==='wireframe'){ sphere.visible = true; sphere.material.wireframe = true; points.visible = false; }
+      else if(v==='points'){ sphere.visible = false; points.visible = true; }
+    });
+
+    paletteEl.addEventListener('change', ()=>{});
+
+    // init
+    initThree();
+
+    // small animation even without audio
+    (function idleLoop(){
+      if(!analyser) {
+        sphere.rotation.y += 0.001;
+        controls.update();
+        renderer.render(scene,camera);
+      }
+      requestAnimationFrame(idleLoop);
+    })();
+
+    // expose for debugging
+    window._viz = { scene, camera, renderer };
+
+  })();
+  </script>
+</body>
+</html>

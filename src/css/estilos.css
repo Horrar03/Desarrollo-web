@@ -1,0 +1,44 @@
+/*body{
+    background-color: wheat;
+}
+h1{
+    color: whitesmoke;
+    text-align: center;
+}
+p{
+    font-family: Verdana;
+    font-size: 50px;
+    background-image: -moz-linear-gradient(#F4FA58, #ff0000);
+    background-color: #F4FA58;
+}*/
+
+body{
+    background-color: wheat;
+}
+
+#listado {
+    background-color: black;
+    border: 3px solid red; 
+    color: white;
+    margin-bottom: 0;
+}
+
+#contenedor-lista{
+    background-color: blueviolet;
+    margin-top: 0;
+    padding: 20px;
+}
+
+#tabla-personas{
+    border: 3px solid black;
+}
+#tabla-personas th{
+    color: white;
+}
+
+#numeros-inferiores{
+    background-color: darkblue;
+    color: gold;
+    text-align: right;
+}
+
